@@ -6,8 +6,11 @@ import {
   CubeMove,
   CubeSnapshot,
   StudioTheme,
+  TutorialTab,
+  explainMove,
   moveToNotation,
 } from './types';
+import { BEGINNER_LESSONS, LessonFocusMask } from './lessons';
 import {
   computeSolveSequence,
   generateScramble,
@@ -18,6 +21,7 @@ import { soundEngine } from './soundEngine';
 interface StickerMeta {
   colorId: number;
   localNormal: THREE.Vector3;
+  mesh: THREE.Mesh;
 }
 
 interface CubieRecord {
@@ -25,6 +29,9 @@ interface CubieRecord {
   gx: number;
   gy: number;
   gz: number;
+  homeX: number;
+  homeY: number;
+  homeZ: number;
   stickers: StickerMeta[];
 }
 
@@ -32,7 +39,14 @@ interface QueuedAnimation {
   move: CubeMove;
   durationMs: number;
   recordInHistory: boolean;
-  source: 'manual' | 'scramble' | 'solve' | 'undo' | 'redo';
+  source:
+    | 'manual'
+    | 'scramble'
+    | 'solve'
+    | 'undo'
+    | 'redo'
+    | 'tutorial_demo'
+    | 'lesson_demo';
   easing: 'quartInOut' | 'quartOut';
 }
 
@@ -46,7 +60,15 @@ interface ActiveAnimation {
   cubies: CubieRecord[];
   turns: 1 | -1 | 2 | 0;
   recordInHistory: boolean;
-  source: 'manual' | 'scramble' | 'solve' | 'undo' | 'redo' | 'snap';
+  source:
+    | 'manual'
+    | 'scramble'
+    | 'solve'
+    | 'undo'
+    | 'redo'
+    | 'snap'
+    | 'tutorial_demo'
+    | 'lesson_demo';
   easing: 'quartInOut' | 'quartOut';
 }
 
@@ -302,6 +324,7 @@ export class RubiksCubeEngine {
   private bodyMaterial: THREE.MeshPhysicalMaterial;
   private coreMaterial: THREE.MeshStandardMaterial;
   private stickerMaterials: THREE.MeshPhysicalMaterial[];
+  private dimmedStickerMaterial: THREE.MeshPhysicalMaterial;
   private sharedBodyGeo: THREE.BufferGeometry | null = null;
   private sharedTileGeo: THREE.BufferGeometry | null = null;
 
@@ -328,6 +351,30 @@ export class RubiksCubeEngine {
   private solverActive = false;
   private solverPaused = false;
   private speedMultiplier = 1;
+
+  // Interactive Tutorial Mode state
+  private tutorialActive = false;
+  private tutorialTab: TutorialTab = 'lessons';
+  private lessonIndex = 0;
+  private lessonStepIndex = 0;
+  private lessonCompleted = false;
+  private lessonDemoRunning = false;
+  private lessonDemoResetTimer: number | null = null;
+  private lessonHalfTurnDone = false;
+  private tutorialShow3DHints = true;
+  private tutorialAutoRotate = true;
+  private tutorialTargetMove: CubeMove | null = null;
+  private tutorialTotalSteps = 0;
+  private tutorialRemainingSteps = 0;
+  private tutorialCompletedSteps = 0;
+  private tutorialStreak = 0;
+  private tutorialFeedback: 'idle' | 'correct' | 'wrong' | 'demo' = 'idle';
+
+  // 3D Slice Guide & Directional Arrow Visuals
+  private guideGroup: THREE.Group;
+  private guideMaterials: THREE.MeshBasicMaterial[] = [];
+  private guidePulsePhase = 0;
+  private cameraTargetSpherical: THREE.Spherical | null = null;
 
   // Pointer & drag interaction
   private raycaster = new THREE.Raycaster();
@@ -378,15 +425,15 @@ export class RubiksCubeEngine {
     const aspect =
       container.clientWidth / Math.max(container.clientHeight, 1);
     this.camera = new THREE.PerspectiveCamera(34, aspect, 0.1, 100);
-    this.camera.position.set(5.7, 4.4, 6.4);
+    this.camera.position.set(7.0, 5.4, 7.8);
 
     // Controls
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.055;
     this.controls.enablePan = false;
-    this.controls.minDistance = 4.9;
-    this.controls.maxDistance = 14.5;
+    this.controls.minDistance = 6.0;
+    this.controls.maxDistance = 17.5;
     this.controls.rotateSpeed = 0.72;
     this.controls.addEventListener('start', () => {
       this.userOrbiting = true;
@@ -469,6 +516,15 @@ export class RubiksCubeEngine {
         })
     );
 
+    this.dimmedStickerMaterial = new THREE.MeshPhysicalMaterial({
+      color: 0x2f333d,
+      roughness: 0.62,
+      metalness: 0.08,
+      clearcoat: 0.15,
+      clearcoatRoughness: 0.45,
+      envMapIntensity: 0.55,
+    });
+
     // Cube hierarchy + internal machined core sphere
     this.cubeRoot = new THREE.Group();
     this.pivotGroup = new THREE.Group();
@@ -479,6 +535,10 @@ export class RubiksCubeEngine {
     this.cubeRoot.add(this.coreMesh);
 
     this.scene.add(this.cubeRoot);
+
+    // 3D Learning Guide overlay group
+    this.guideGroup = new THREE.Group();
+    this.scene.add(this.guideGroup);
 
     this.setTheme(initialTheme);
     this.buildCube(initialSize);
@@ -520,6 +580,7 @@ export class RubiksCubeEngine {
         m.envMapIntensity = 1.3;
         m.clearcoat = 0.95;
       });
+      this.dimmedStickerMaterial.color.setHex(0x2a2e38);
       this.renderer.toneMappingExposure = 1.06;
     } else {
       this.ambientLight.intensity = 0.42;
@@ -532,6 +593,7 @@ export class RubiksCubeEngine {
         m.envMapIntensity = 0.9;
         m.clearcoat = 0.84;
       });
+      this.dimmedStickerMaterial.color.setHex(0x474c57);
       this.renderer.toneMappingExposure = 1.04;
     }
   }
@@ -541,9 +603,474 @@ export class RubiksCubeEngine {
   }
 
   public resetCamera(): void {
-    this.camera.position.set(5.7, 4.4, 6.4);
+    this.cameraTargetSpherical = null;
+    this.camera.position.set(7.0, 5.4, 7.8);
     this.controls.target.set(0, 0, 0);
     this.controls.update();
+  }
+
+  // --- Interactive Tutorial API ---
+
+  public setTutorialActive(active: boolean): void {
+    if (this.tutorialActive === active) return;
+    this.clearLessonDemoTimer();
+    this.tutorialActive = active;
+
+    if (active) {
+      this.stopSolver();
+      this.tutorialCompletedSteps = 0;
+      this.tutorialStreak = 0;
+      this.tutorialFeedback = 'idle';
+
+      // Default to 7-stage Method Lessons unless user is mid-solve on a non-3x3 cube
+      if (this.size !== 3 && !this.isGeometricallySolved()) {
+        this.tutorialTab = 'hints';
+        this.refreshTutorialTarget(true, true);
+      } else {
+        this.tutorialTab = 'lessons';
+        this.setupLessonDrill(this.lessonIndex);
+        return;
+      }
+    } else {
+      this.lessonDemoRunning = false;
+      this.tutorialTargetMove = null;
+      this.tutorialTotalSteps = 0;
+      this.tutorialRemainingSteps = 0;
+      this.tutorialFeedback = 'idle';
+      this.cameraTargetSpherical = null;
+      this.applyFocusMask('all');
+      this.clearGuideVisual();
+    }
+    this.emitSnapshot();
+  }
+
+  public setTutorialTab(tab: TutorialTab): void {
+    if (this.tutorialTab === tab) return;
+    this.clearLessonDemoTimer();
+    this.lessonDemoRunning = false;
+    this.tutorialTab = tab;
+    this.tutorialFeedback = 'idle';
+
+    if (tab === 'lessons') {
+      this.setupLessonDrill(this.lessonIndex);
+      return;
+    } else {
+      this.lessonCompleted = false;
+      this.lessonHalfTurnDone = false;
+      this.applyFocusMask('all');
+      this.refreshTutorialTarget(true, true);
+    }
+    this.emitSnapshot();
+  }
+
+  public selectTutorialLesson(index: number): void {
+    const clamped = Math.max(0, Math.min(BEGINNER_LESSONS.length - 1, index));
+    this.lessonIndex = clamped;
+    this.tutorialTab = 'lessons';
+    this.setupLessonDrill(clamped);
+  }
+
+  /**
+   * Highlights only the cubies relevant to the current learning stage and softly
+   * dims distracting pieces to matte slate so beginners immediately see the pattern!
+   */
+  private applyFocusMask(mask: LessonFocusMask): void {
+    for (const c of this.cubies) {
+      let highlighted = true;
+
+      if (mask !== 'all' && this.size === 3) {
+        const isCenter =
+          (c.homeX === 1 ? 1 : 0) +
+            (c.homeY === 1 ? 1 : 0) +
+            (c.homeZ === 1 ? 1 : 0) ===
+          2;
+
+        if (isCenter) {
+          highlighted = true;
+        } else if (mask === 'white_cross') {
+          highlighted = c.homeY === 2 && (c.homeX === 1 || c.homeZ === 1);
+        } else if (mask === 'first_layer') {
+          highlighted = c.homeY === 2;
+        } else if (mask === 'first_two_layers') {
+          highlighted = c.homeY >= 1;
+        }
+      }
+
+      for (const s of c.stickers) {
+        s.mesh.material = highlighted
+          ? this.stickerMaterials[s.colorId]
+          : this.dimmedStickerMaterial;
+      }
+    }
+  }
+
+  /**
+   * Resets to a clean 3×3×3 cube and applies the exact inverse of the lesson's
+   * algorithm so the user immediately practices that exact stage!
+   */
+  public setupLessonDrill(index = this.lessonIndex): void {
+    this.clearLessonDemoTimer();
+    this.lessonDemoRunning = false;
+    this.lessonIndex = Math.max(0, Math.min(BEGINNER_LESSONS.length - 1, index));
+    const lesson = BEGINNER_LESSONS[this.lessonIndex];
+    const lessonMoves = lesson.steps.map((s) => s.move);
+
+    // Ensure clean solved 3×3×3 cube
+    this.buildCube(3);
+
+    // Apply stage-specific 3D piece spotlighting
+    this.applyFocusMask(lesson.focusMask);
+
+    if (lessonMoves.length === 0) {
+      // Stage 0: Interactive Basics Playground (starts clean & solved)
+      this.isScrambled = false;
+      this.lessonStepIndex = 0;
+      this.lessonCompleted = false;
+      this.tutorialTargetMove = null;
+      this.resetCamera();
+      this.emitSnapshot();
+      return;
+    }
+
+    // Apply exact inverse of lesson moves instantaneously
+    const setupMoves = [...lessonMoves].reverse().map(invertMove);
+    for (const m of setupMoves) {
+      this.applyMoveInstant(m);
+      this.history.push(m);
+    }
+
+    this.isScrambled = true;
+    this.moveCount = 0;
+    this.lessonStepIndex = 0;
+    this.lessonHalfTurnDone = false;
+    this.lessonCompleted = false;
+    this.tutorialFeedback = 'idle';
+    this.tutorialTotalSteps = lessonMoves.length;
+    this.tutorialRemainingSteps = lessonMoves.length;
+    this.tutorialCompletedSteps = 0;
+    this.tutorialTargetMove = lessonMoves[0] ?? null;
+
+    this.rebuildGuideVisual();
+    if (this.tutorialAutoRotate && this.tutorialTargetMove) {
+      this.focusCameraOnGuide();
+    }
+    this.emitSnapshot();
+  }
+
+  /**
+   * Plays the entire lesson algorithm slowly as a visual demo, then resets the drill
+   * so the user can try it themselves right after watching!
+   */
+  public watchLessonDemo(): void {
+    if (!this.tutorialActive || this.tutorialTab !== 'lessons') return;
+    const lesson = BEGINNER_LESSONS[this.lessonIndex];
+    const lessonMoves = lesson.steps.map((s) => s.move);
+    if (lessonMoves.length === 0) return;
+
+    this.setupLessonDrill(this.lessonIndex);
+
+    this.lessonDemoRunning = true;
+    this.tutorialFeedback = 'demo';
+    this.rebuildGuideVisual();
+
+    for (const move of lessonMoves) {
+      this.queue.push({
+        move,
+        durationMs: move.turns === 2 ? 640 : 490,
+        recordInHistory: true,
+        source: 'lesson_demo',
+        easing: 'quartInOut',
+      });
+    }
+    this.emitSnapshot();
+  }
+
+  private clearLessonDemoTimer(): void {
+    if (this.lessonDemoResetTimer !== null) {
+      window.clearTimeout(this.lessonDemoResetTimer);
+      this.lessonDemoResetTimer = null;
+    }
+  }
+
+  /**
+   * Applies a single CubeMove instantaneously (no animation) for crisp lesson drill setups.
+   */
+  private applyMoveInstant(move: CubeMove): void {
+    const layerCubies = this.getLayerCubies(move.axis, move.layer);
+    this.pivotGroup.position.set(0, 0, 0);
+    this.pivotGroup.rotation.set(0, 0, 0);
+    this.pivotGroup.updateMatrixWorld(true);
+
+    for (const c of layerCubies) {
+      this.pivotGroup.attach(c.group);
+    }
+
+    this.pivotGroup.rotation[move.axis] = move.turns * (Math.PI / 2);
+    this.pivotGroup.updateMatrixWorld(true);
+
+    for (const c of layerCubies) {
+      this.cubeRoot.attach(c.group);
+      const gx = Math.round(c.group.position.x / this.step + this.halfOffset);
+      const gy = Math.round(c.group.position.y / this.step + this.halfOffset);
+      const gz = Math.round(c.group.position.z / this.step + this.halfOffset);
+      c.gx = Math.max(0, Math.min(this.size - 1, gx));
+      c.gy = Math.max(0, Math.min(this.size - 1, gy));
+      c.gz = Math.max(0, Math.min(this.size - 1, gz));
+      c.group.position.set(
+        (c.gx - this.halfOffset) * this.step,
+        (c.gy - this.halfOffset) * this.step,
+        (c.gz - this.halfOffset) * this.step
+      );
+      snapQuaternionOrthogonal(c.group.quaternion);
+    }
+    this.pivotGroup.rotation.set(0, 0, 0);
+  }
+
+  public setTutorialShow3DHints(show: boolean): void {
+    this.tutorialShow3DHints = show;
+    this.rebuildGuideVisual();
+    this.emitSnapshot();
+  }
+
+  public setTutorialAutoRotate(enabled: boolean): void {
+    this.tutorialAutoRotate = enabled;
+    if (enabled && this.tutorialActive && this.tutorialTargetMove) {
+      this.focusCameraOnGuide();
+    } else if (!enabled) {
+      this.cameraTargetSpherical = null;
+    }
+    this.emitSnapshot();
+  }
+
+  /**
+   * Optional helper: smoothly demonstrates the current target move once if the user asks.
+   */
+  public performTutorialDemoStep(): void {
+    if (
+      !this.tutorialActive ||
+      !this.tutorialTargetMove ||
+      this.isScrambling ||
+      this.activeAnim ||
+      this.queue.length > 0
+    ) {
+      return;
+    }
+    this.tutorialFeedback = 'demo';
+    this.focusCameraOnGuide();
+    this.redoStack = [];
+    this.queue.push({
+      move: this.tutorialTargetMove,
+      durationMs: this.tutorialTargetMove.turns === 2 ? 540 : 420,
+      recordInHistory: true,
+      source: 'tutorial_demo',
+      easing: 'quartInOut',
+    });
+    this.emitSnapshot();
+  }
+
+  /**
+   * Smoothly orbits the camera on a spherical arc to a clear, expressive 3/4 view
+   * directly facing the highlighted slice so the turn and arrows are unmistakably visible.
+   */
+  public focusCameraOnGuide(): void {
+    const move = this.tutorialTargetMove;
+    if (!move) {
+      this.resetCamera();
+      return;
+    }
+    const dist = Math.max(10.5, Math.min(13.2, this.camera.position.length() || 11.8));
+    const mid = (this.size - 1) / 2;
+    const isPositiveSide = move.layer >= mid;
+    const isMiddle = this.size % 2 === 1 && move.layer === Math.floor(this.size / 2);
+
+    const dir = new THREE.Vector3();
+    if (move.axis === 'x') {
+      // Looking clearly at Right (+X) or Left (-X) face from an elevated 3/4 angle
+      const xSign = isMiddle ? 1 : isPositiveSide ? 1 : -1;
+      dir.set(xSign * 1.28, 0.72, 0.92);
+    } else if (move.axis === 'y') {
+      // Looking clearly at Top (+Y) or Bottom (-Y) face so horizontal spin is crystal clear
+      const ySign = isMiddle ? 1 : isPositiveSide ? 1 : -1;
+      dir.set(0.86, ySign * 1.32, 0.92);
+    } else {
+      // Looking clearly at Front (+Z) or Back (-Z) face
+      const zSign = isMiddle ? 1 : isPositiveSide ? 1 : -1;
+      dir.set(0.88, 0.74, zSign * 1.28);
+    }
+
+    dir.normalize().multiplyScalar(dist);
+    this.cameraTargetSpherical = new THREE.Spherical().setFromVector3(dir);
+  }
+
+  private refreshTutorialTarget(resetTotal = false, shouldFocus = false): void {
+    if (!this.tutorialActive) {
+      this.tutorialTargetMove = null;
+      this.clearGuideVisual();
+      return;
+    }
+
+    if (this.isGeometricallySolved() || this.isScrambling) {
+      this.tutorialTargetMove = null;
+      this.tutorialRemainingSteps = 0;
+      this.clearGuideVisual();
+      return;
+    }
+
+    const seq = computeSolveSequence(this.history);
+    this.tutorialRemainingSteps = seq.length;
+    if (
+      resetTotal ||
+      this.tutorialTotalSteps === 0 ||
+      seq.length > this.tutorialTotalSteps
+    ) {
+      this.tutorialTotalSteps = Math.max(
+        seq.length + this.tutorialCompletedSteps,
+        seq.length
+      );
+    }
+    this.tutorialTargetMove = seq.length > 0 ? seq[0] : null;
+    this.rebuildGuideVisual();
+
+    if (shouldFocus && this.tutorialAutoRotate && this.tutorialTargetMove) {
+      this.focusCameraOnGuide();
+    }
+  }
+
+  private clearGuideVisual(): void {
+    while (this.guideGroup.children.length > 0) {
+      const child = this.guideGroup.children[0];
+      this.guideGroup.remove(child);
+      child.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach((m) => m.dispose());
+          } else {
+            obj.material.dispose();
+          }
+        }
+      });
+    }
+    this.guideMaterials = [];
+  }
+
+  /**
+   * Builds a 3D glowing slice halo frame + two opposite curved directional arc arrows
+   * right around the target slice when 3D hints are enabled.
+   */
+  private rebuildGuideVisual(): void {
+    this.clearGuideVisual();
+    if (
+      !this.tutorialActive ||
+      !this.tutorialShow3DHints ||
+      !this.tutorialTargetMove ||
+      this.isScrambling
+    ) {
+      return;
+    }
+
+    const move = this.tutorialTargetMove;
+    const guideColor =
+      this.tutorialFeedback === 'wrong'
+        ? 0xf59e0b // Warm amber for corrective turn
+        : 0xe6bd5c; // Champagne gold for active tutorial hint
+
+    const layerCoord = (move.layer - this.halfOffset) * this.step;
+    const sliceThickness = this.step * 0.94;
+    const outerHalf = TOTAL_CUBE_EXTENT * 0.5 + 0.085;
+
+    const holder = new THREE.Group();
+    if (move.axis === 'x') {
+      holder.rotation.y = Math.PI / 2;
+      holder.position.x = layerCoord;
+    } else if (move.axis === 'y') {
+      holder.rotation.x = -Math.PI / 2;
+      holder.position.y = layerCoord;
+    } else {
+      holder.position.z = layerCoord;
+    }
+
+    // 1. Subtle glowing perimeter band hugging the target slice
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: guideColor,
+      transparent: true,
+      opacity: 0.44,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.guideMaterials.push(haloMat);
+
+    const bandThickness = 0.036;
+    const edgeLen = outerHalf * 2 + bandThickness;
+    const makeBar = (w: number, h: number, x: number, y: number) => {
+      const geo = new THREE.BoxGeometry(w, h, sliceThickness * 0.9);
+      const mesh = new THREE.Mesh(geo, haloMat);
+      mesh.position.set(x, y, 0);
+      holder.add(mesh);
+    };
+    makeBar(edgeLen, bandThickness, 0, outerHalf);
+    makeBar(edgeLen, bandThickness, 0, -outerHalf);
+    makeBar(bandThickness, edgeLen, outerHalf, 0);
+    makeBar(bandThickness, edgeLen, -outerHalf, 0);
+
+    // 2. Two opposite curved 3D directional arc arrows orbiting the slice
+    const arrowMat = new THREE.MeshBasicMaterial({
+      color: guideColor,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+    });
+    this.guideMaterials.push(arrowMat);
+
+    const arcRadius = TOTAL_CUBE_EXTENT * 0.66;
+    const dirSign = move.turns === -1 ? -1 : 1;
+    const arcSpan = move.turns === 2 ? 0.98 : 0.78;
+
+    const buildArcArrow = (startAngle: number) => {
+      const pts: THREE.Vector3[] = [];
+      const segments = 24;
+      for (let i = 0; i <= segments; i++) {
+        const t = i / segments;
+        const a = startAngle + dirSign * arcSpan * t;
+        pts.push(
+          new THREE.Vector3(Math.cos(a) * arcRadius, Math.sin(a) * arcRadius, 0)
+        );
+      }
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const tubeGeo = new THREE.TubeGeometry(curve, 24, 0.04, 10, false);
+      const tubeMesh = new THREE.Mesh(tubeGeo, arrowMat);
+      holder.add(tubeMesh);
+
+      const addHead = (tipFraction: number) => {
+        const endAngle = startAngle + dirSign * arcSpan * tipFraction;
+        const pos = new THREE.Vector3(
+          Math.cos(endAngle) * arcRadius,
+          Math.sin(endAngle) * arcRadius,
+          0
+        );
+        const tangent = new THREE.Vector3(
+          -Math.sin(endAngle) * dirSign,
+          Math.cos(endAngle) * dirSign,
+          0
+        ).normalize();
+
+        const coneGeo = new THREE.ConeGeometry(0.11, 0.27, 14);
+        const cone = new THREE.Mesh(coneGeo, arrowMat);
+        cone.position.copy(pos);
+        cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent);
+        holder.add(cone);
+      };
+
+      addHead(1.0);
+      if (move.turns === 2) {
+        addHead(0.74);
+      }
+    };
+
+    buildArcArrow(Math.PI * 0.2);
+    buildArcArrow(Math.PI * 1.2);
+
+    this.guideGroup.add(holder);
   }
 
   public buildCube(newSize: number): void {
@@ -628,7 +1155,16 @@ export class RubiksCubeEngine {
           group.add(bodyMesh);
 
           const stickers: StickerMeta[] = [];
-          const record: CubieRecord = { group, gx: x, gy: y, gz: z, stickers };
+          const record: CubieRecord = {
+            group,
+            gx: x,
+            gy: y,
+            gz: z,
+            homeX: x,
+            homeY: y,
+            homeZ: z,
+            stickers,
+          };
           bodyMesh.userData.cubie = record;
           this.interactableMeshes.push(bodyMesh);
 
@@ -647,7 +1183,7 @@ export class RubiksCubeEngine {
             tile.userData.cubie = record;
             group.add(tile);
             this.interactableMeshes.push(tile);
-            stickers.push({ colorId, localNormal });
+            stickers.push({ colorId, localNormal, mesh: tile });
           };
 
           if (x === maxIdx) {
@@ -710,14 +1246,39 @@ export class RubiksCubeEngine {
     this.recentNotations = [];
     this.moveCount = 0;
     this.isScrambled = false;
+    this.tutorialCompletedSteps = 0;
+    this.tutorialStreak = 0;
+    this.tutorialTotalSteps = 0;
+    this.tutorialFeedback = 'idle';
+    this.tutorialTargetMove = null;
+    this.lessonCompleted = false;
+    this.lessonHalfTurnDone = false;
+    this.cameraTargetSpherical = null;
+    this.clearGuideVisual();
     this.emitSnapshot();
   }
 
   public scramble(): void {
     if (this.isScrambling) return;
     this.stopSolver();
+    this.clearLessonDemoTimer();
+    this.lessonDemoRunning = false;
+    if (this.tutorialActive && this.tutorialTab === 'lessons') {
+      // Scrambling switches to Hint My Cube mode if tutorial is open
+      this.tutorialTab = 'hints';
+      this.applyFocusMask('all');
+    }
     this.queue = [];
     this.redoStack = [];
+    this.tutorialCompletedSteps = 0;
+    this.tutorialStreak = 0;
+    this.tutorialTotalSteps = 0;
+    this.tutorialFeedback = 'idle';
+    this.tutorialTargetMove = null;
+    this.lessonCompleted = false;
+    this.lessonHalfTurnDone = false;
+    this.cameraTargetSpherical = null;
+    this.clearGuideVisual();
 
     const moves = generateScramble(this.size);
     this.isScrambling = true;
@@ -741,6 +1302,13 @@ export class RubiksCubeEngine {
   public startAutoSolve(): void {
     if (this.isScrambling || this.isGeometricallySolved()) return;
     if (this.dragState) return;
+
+    if (this.tutorialActive) {
+      this.tutorialActive = false;
+      this.tutorialTargetMove = null;
+      this.cameraTargetSpherical = null;
+      this.clearGuideVisual();
+    }
 
     this.queue = [];
     this.redoStack = [];
@@ -893,6 +1461,9 @@ export class RubiksCubeEngine {
   }
 
   private cancelOngoingActions(): void {
+    this.clearLessonDemoTimer();
+    this.lessonDemoRunning = false;
+    this.cameraTargetSpherical = null;
     this.queue = [];
     if (this.activeAnim) {
       this.finishActiveAnimation(true);
@@ -1023,24 +1594,57 @@ export class RubiksCubeEngine {
       } else if (anim.source === 'solve') {
         this.solverIndex++;
         this.pushNotation(notation);
+      } else if (anim.source === 'tutorial_demo') {
+        this.moveCount++;
+        this.tutorialCompletedSteps++;
+        this.pushNotation(notation);
+      } else if (anim.source === 'lesson_demo') {
+        this.lessonStepIndex++;
+        this.tutorialCompletedSteps++;
+        this.pushNotation(notation);
       }
     }
 
-    if (this.isScrambling && this.queue.length === 0) {
+    const justFinishedScramble =
+      this.isScrambling && this.queue.length === 0;
+    if (justFinishedScramble) {
       this.isScrambling = false;
     }
 
     const solved = this.isGeometricallySolved();
     if (solved && !this.isScrambling) {
       const wasScrambled = this.isScrambled;
+      const wasLessonDemo = anim.source === 'lesson_demo';
       this.isScrambled = false;
       this.history = [];
       this.redoStack = [];
       this.solverActive = false;
       this.solverPaused = false;
       this.queue = [];
+      this.tutorialTargetMove = null;
+      this.tutorialRemainingSteps = 0;
+      this.tutorialFeedback = 'idle';
+      this.cameraTargetSpherical = null;
+      this.clearGuideVisual();
 
-      if (wasScrambled) {
+      if (wasLessonDemo) {
+        // Demo finished -> pause briefly so user admires solved state, then reset drill to try!
+        this.lessonDemoRunning = false;
+        this.clearLessonDemoTimer();
+        this.lessonDemoResetTimer = window.setTimeout(() => {
+          this.lessonDemoResetTimer = null;
+          if (this.tutorialActive && this.tutorialTab === 'lessons') {
+            this.setupLessonDrill(this.lessonIndex);
+          }
+        }, 900);
+      } else if (wasScrambled) {
+        if (this.tutorialActive && this.tutorialTab === 'lessons') {
+          const lesson = BEGINNER_LESSONS[this.lessonIndex];
+          if (lesson.steps.length > 0) {
+            this.lessonCompleted = true;
+            this.lessonStepIndex = lesson.steps.length;
+          }
+        }
         this.solvedTrigger++;
         soundEngine.playSolved();
         this.spawnCelebrationParticles();
@@ -1051,9 +1655,166 @@ export class RubiksCubeEngine {
       this.queue.length === 0
     ) {
       this.enqueueNextSolverMove();
+    } else if (this.tutorialActive && !this.isScrambling) {
+      this.handleTutorialAfterMove(anim, justFinishedScramble);
     }
 
     this.emitSnapshot();
+  }
+
+  private handleTutorialAfterMove(
+    anim: ActiveAnimation,
+    justFinishedScramble: boolean
+  ): void {
+    // --- Structured 7-Stage Lesson Drill Mode ---
+    if (this.tutorialTab === 'lessons') {
+      const lesson = BEGINNER_LESSONS[this.lessonIndex];
+      const lessonMoves = lesson.steps.map((s) => s.move);
+      if (lessonMoves.length === 0) return;
+
+      if (anim.source === 'lesson_demo') {
+        const nextMove = lessonMoves[this.lessonStepIndex] ?? null;
+        this.tutorialTargetMove = nextMove;
+        this.tutorialRemainingSteps = Math.max(
+          0,
+          lessonMoves.length - this.lessonStepIndex
+        );
+        this.rebuildGuideVisual();
+        if (this.tutorialAutoRotate && nextMove) {
+          this.focusCameraOnGuide();
+        }
+        return;
+      }
+
+      if (anim.source === 'tutorial_demo') {
+        this.lessonStepIndex++;
+        this.lessonHalfTurnDone = false;
+        this.tutorialFeedback = 'idle';
+        const nextMove = lessonMoves[this.lessonStepIndex] ?? null;
+        this.tutorialTargetMove = nextMove;
+        this.tutorialRemainingSteps = Math.max(
+          0,
+          lessonMoves.length - this.lessonStepIndex
+        );
+        this.rebuildGuideVisual();
+        if (this.tutorialAutoRotate && nextMove) {
+          this.focusCameraOnGuide();
+        }
+        return;
+      }
+
+      if (anim.source === 'undo') {
+        this.tutorialFeedback = 'idle';
+        this.lessonHalfTurnDone = false;
+        const expected = lessonMoves[this.lessonStepIndex] ?? null;
+        this.tutorialTargetMove = expected;
+        this.rebuildGuideVisual();
+        if (this.tutorialAutoRotate && expected) {
+          this.focusCameraOnGuide();
+        }
+        return;
+      }
+
+      if (
+        (anim.source === 'manual' ||
+          anim.source === 'snap' ||
+          anim.source === 'redo') &&
+        anim.turns !== 0
+      ) {
+        const expected = this.tutorialTargetMove;
+        const isExact =
+          expected !== null &&
+          anim.axis === expected.axis &&
+          anim.layer === expected.layer &&
+          anim.turns === expected.turns;
+        const isHalfOfDouble =
+          expected !== null &&
+          expected.turns === 2 &&
+          anim.axis === expected.axis &&
+          anim.layer === expected.layer &&
+          (anim.turns === 1 || anim.turns === -1);
+
+        if (isExact) {
+          this.lessonStepIndex++;
+          this.lessonHalfTurnDone = false;
+          this.tutorialCompletedSteps++;
+          this.tutorialStreak++;
+          this.tutorialFeedback = 'correct';
+          soundEngine.playStepSuccess();
+          const nextMove = lessonMoves[this.lessonStepIndex] ?? null;
+          this.tutorialTargetMove = nextMove;
+          this.tutorialRemainingSteps = Math.max(
+            0,
+            lessonMoves.length - this.lessonStepIndex
+          );
+          this.rebuildGuideVisual();
+          if (this.tutorialAutoRotate && nextMove) {
+            this.focusCameraOnGuide();
+          }
+        } else if (isHalfOfDouble && !this.lessonHalfTurnDone) {
+          this.lessonHalfTurnDone = true;
+          this.tutorialFeedback = 'correct';
+          soundEngine.playStepSuccess();
+          this.tutorialTargetMove = {
+            axis: expected.axis,
+            layer: expected.layer,
+            turns: anim.turns as 1 | -1,
+          };
+          this.rebuildGuideVisual();
+        } else {
+          this.tutorialStreak = 0;
+          this.tutorialFeedback = 'wrong';
+          soundEngine.playStepNudge();
+        }
+      }
+      return;
+    }
+
+    // --- Free "Hint My Cube" Mode ---
+    if (justFinishedScramble) {
+      this.tutorialFeedback = 'idle';
+      this.refreshTutorialTarget(true, true);
+      return;
+    }
+
+    if (anim.source === 'tutorial_demo' || anim.source === 'undo') {
+      this.tutorialFeedback = 'idle';
+      this.refreshTutorialTarget(false, true);
+      return;
+    }
+
+    if (
+      (anim.source === 'manual' ||
+        anim.source === 'snap' ||
+        anim.source === 'redo') &&
+      anim.turns !== 0
+    ) {
+      const target = this.tutorialTargetMove;
+      const isExactMatch =
+        target !== null &&
+        anim.axis === target.axis &&
+        anim.layer === target.layer &&
+        anim.turns === target.turns;
+      const isHalfOfDouble =
+        target !== null &&
+        target.turns === 2 &&
+        anim.axis === target.axis &&
+        anim.layer === target.layer &&
+        (anim.turns === 1 || anim.turns === -1);
+
+      if (isExactMatch || isHalfOfDouble) {
+        this.tutorialCompletedSteps++;
+        this.tutorialStreak++;
+        this.tutorialFeedback = 'correct';
+        soundEngine.playStepSuccess();
+        this.refreshTutorialTarget(false, isExactMatch);
+      } else {
+        this.tutorialStreak = 0;
+        this.tutorialFeedback = 'wrong';
+        soundEngine.playStepNudge();
+        this.refreshTutorialTarget(false, true);
+      }
+    }
   }
 
   private pushNotation(notation: string): void {
@@ -1450,6 +2211,54 @@ export class RubiksCubeEngine {
       }
     }
 
+    // Subtle breathing pulse on 3D Learning Guide
+    if (this.guideMaterials.length > 0) {
+      this.guidePulsePhase += dtSec * 3.1;
+      const pulse = 0.5 + 0.5 * Math.sin(this.guidePulsePhase);
+      if (this.guideMaterials[0]) {
+        this.guideMaterials[0].opacity = 0.24 + pulse * 0.3;
+      }
+      if (this.guideMaterials[1]) {
+        this.guideMaterials[1].opacity = 0.72 + pulse * 0.25;
+      }
+    }
+
+    // Smooth spherical camera orbit to frame the active tutorial slice clearly
+    if (this.cameraTargetSpherical) {
+      if (this.userOrbiting) {
+        this.cameraTargetSpherical = null;
+      } else {
+        const currentSph = new THREE.Spherical().setFromVector3(
+          this.camera.position
+        );
+        const targetSph = this.cameraTargetSpherical;
+        const alpha = 1 - Math.exp(-5.4 * dtSec);
+
+        // Shortest angular wrap for theta (azimuth)
+        let dTheta = targetSph.theta - currentSph.theta;
+        while (dTheta > Math.PI) dTheta -= Math.PI * 2;
+        while (dTheta < -Math.PI) dTheta += Math.PI * 2;
+
+        currentSph.theta += dTheta * alpha;
+        currentSph.phi += (targetSph.phi - currentSph.phi) * alpha;
+        currentSph.radius += (targetSph.radius - currentSph.radius) * alpha;
+        currentSph.makeSafe();
+
+        this.camera.position.setFromSpherical(currentSph);
+        this.camera.lookAt(0, 0, 0);
+
+        if (
+          Math.abs(dTheta) < 0.012 &&
+          Math.abs(targetSph.phi - currentSph.phi) < 0.012 &&
+          Math.abs(targetSph.radius - currentSph.radius) < 0.03
+        ) {
+          this.camera.position.setFromSpherical(targetSph);
+          this.camera.lookAt(0, 0, 0);
+          this.cameraTargetSpherical = null;
+        }
+      }
+    }
+
     // Subtle cinematic orbit during auto-solve when user isn't steering
     if (this.solverActive && !this.solverPaused && !this.userOrbiting) {
       const orbitSpeed = 0.24 * dtSec;
@@ -1522,6 +2331,25 @@ export class RubiksCubeEngine {
         currentStep: this.solverIndex,
         moves: this.solverMoves,
       },
+      tutorial: {
+        active: this.tutorialActive,
+        tab: this.tutorialTab,
+        lessonIndex: this.lessonIndex,
+        lessonStepIndex: this.lessonStepIndex,
+        lessonCompleted: this.lessonCompleted,
+        lessonDemoRunning: this.lessonDemoRunning,
+        show3DHints: this.tutorialShow3DHints,
+        autoRotateCamera: this.tutorialAutoRotate,
+        targetMove: this.tutorialTargetMove,
+        explanation: this.tutorialTargetMove
+          ? explainMove(this.tutorialTargetMove, this.size)
+          : null,
+        remainingSteps: this.tutorialRemainingSteps,
+        totalSteps: this.tutorialTotalSteps,
+        completedSteps: this.tutorialCompletedSteps,
+        streak: this.tutorialStreak,
+        feedback: this.tutorialFeedback,
+      },
       lastMoveNotation:
         this.recentNotations.length > 0
           ? this.recentNotations[this.recentNotations.length - 1]
@@ -1533,6 +2361,8 @@ export class RubiksCubeEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.clearLessonDemoTimer();
+    this.clearGuideVisual();
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
 
@@ -1549,6 +2379,7 @@ export class RubiksCubeEngine {
     this.coreMaterial.dispose();
     this.coreMesh.geometry.dispose();
     this.stickerMaterials.forEach((m) => m.dispose());
+    this.dimmedStickerMaterial.dispose();
     this.shadowMaterial.map?.dispose();
     this.shadowMaterial.dispose();
     this.shadowMesh.geometry.dispose();

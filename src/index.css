@@ -758,6 +758,659 @@ body,
     0 1px 0 rgba(255, 255, 255, 0.5) inset;
 }
 
+.action-btn.coach-active {
+  border-color: rgba(220, 163, 34, 0.5);
+  background: rgba(220, 163, 34, 0.14);
+  color: var(--gold-soft);
+}
+
+.studio-shell[data-theme='alabaster'] .action-btn.coach-active {
+  color: var(--gold-deep);
+}
+
+/* --- Interactive Learning / Tutorial Panel --- */
+.coach-panel {
+  pointer-events: auto;
+  position: fixed;
+  right: 28px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 304px;
+  max-height: calc(100vh - 156px);
+  overflow-y: auto;
+  padding: 16px;
+  border-radius: 22px;
+  background: var(--surface-strong);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(26px);
+  -webkit-backdrop-filter: blur(26px);
+  box-shadow: var(--shadow-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: fadeSlideLeft 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.coach-header-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mini-toggle {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: var(--pill-bg);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.mini-toggle:hover {
+  color: var(--text-primary);
+}
+
+.mini-toggle.active {
+  border-color: rgba(220, 163, 34, 0.4);
+  background: rgba(220, 163, 34, 0.14);
+  color: var(--gold-soft);
+}
+
+.studio-shell[data-theme='alabaster'] .mini-toggle.active {
+  color: var(--gold-deep);
+}
+
+/* 8-Stage Curriculum Stepper (Basics + Stages 1..7) */
+.lesson-stepper {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+}
+
+.lesson-dot {
+  height: 28px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--pill-bg);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.lesson-dot:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.lesson-dot.active {
+  border-color: rgba(220, 163, 34, 0.55);
+  background: linear-gradient(180deg, #e5b74a 0%, #c68e1b 100%);
+  color: #14110a;
+  box-shadow: 0 4px 12px var(--gold-glow);
+}
+
+/* Visual Lesson Hero (SVG Diagram + 1-Line Summary) */
+.lesson-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  background: var(--pill-bg);
+  border: 1px solid var(--border);
+}
+
+.lesson-diagram-wrap {
+  flex-shrink: 0;
+  width: 54px;
+  height: 54px;
+  border-radius: 11px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lesson-svg {
+  width: 46px;
+  height: 46px;
+}
+
+.lesson-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.lesson-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.lesson-oneliner {
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: var(--text-secondary);
+}
+
+.tutorial-insight {
+  padding: 2px 2px 0;
+}
+
+/* Stage 0 Interactive Notation Playground */
+.basics-playground {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.playground-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 11px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--pill-bg);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.playground-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.playground-btn:active {
+  transform: scale(0.97);
+}
+
+.pg-code {
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--gold-soft);
+}
+
+.studio-shell[data-theme='alabaster'] .pg-code {
+  color: var(--gold-deep);
+}
+
+.pg-human {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* Human-Readable Move Sequence Pills */
+.algo-step-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.algo-step-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  transition: all 0.18s ease;
+}
+
+.algo-step-pill.current {
+  border-color: rgba(220, 163, 34, 0.72);
+  background: rgba(220, 163, 34, 0.16);
+  color: var(--text-primary);
+  box-shadow: 0 0 14px var(--gold-glow);
+}
+
+.algo-step-pill.done {
+  border-color: rgba(27, 153, 94, 0.45);
+  background: rgba(27, 153, 94, 0.14);
+  color: var(--jade);
+}
+
+.pill-human {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.pill-code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+/* Interactive Algorithm Sequence Chips */
+.algo-sequence-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: var(--pill-bg);
+  border: 1px solid var(--border);
+}
+
+.algo-sequence-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.algo-active-dir {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--gold-soft);
+  text-align: right;
+}
+
+.studio-shell[data-theme='alabaster'] .algo-active-dir {
+  color: var(--gold-deep);
+}
+
+.algo-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.algo-chip {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 7px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  transition: all 0.18s ease;
+}
+
+.algo-chip.current {
+  border-color: rgba(220, 163, 34, 0.7);
+  background: rgba(220, 163, 34, 0.18);
+  color: var(--gold-soft);
+  transform: scale(1.06);
+  box-shadow: 0 0 12px var(--gold-glow);
+}
+
+.studio-shell[data-theme='alabaster'] .algo-chip.current {
+  color: var(--gold-deep);
+}
+
+.algo-chip.done {
+  border-color: rgba(27, 153, 94, 0.45);
+  background: rgba(27, 153, 94, 0.16);
+  color: var(--jade);
+}
+
+.algo-wrong-note {
+  font-size: 11px;
+  color: #f59e0b;
+}
+
+.coach-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.coach-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.coach-icon {
+  color: var(--gold);
+}
+
+.coach-title {
+  font-family: var(--font-serif);
+  font-size: 21px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.coach-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--pill-bg);
+}
+
+.coach-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 8px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.coach-mode-btn:hover {
+  color: var(--text-primary);
+}
+
+.coach-mode-btn.active {
+  background: var(--surface);
+  color: var(--text-primary);
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.2),
+    0 1px 0 var(--border-top) inset;
+}
+
+.coach-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 6px 2px 2px;
+}
+
+.coach-empty-text {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.coach-turn-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.turn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.turn-pill.user {
+  background: rgba(220, 163, 34, 0.15);
+  color: var(--gold-soft);
+}
+
+.studio-shell[data-theme='alabaster'] .turn-pill.user {
+  color: var(--gold-deep);
+}
+
+.turn-pill.app {
+  background: rgba(96, 165, 250, 0.15);
+  color: #60a5fa;
+}
+
+.studio-shell[data-theme='alabaster'] .turn-pill.app {
+  color: #2563eb;
+}
+
+.turn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.streak-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(27, 153, 94, 0.15);
+  color: var(--jade);
+}
+
+.coach-step-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 15px;
+  background: var(--pill-bg);
+  border: 1px solid var(--border);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.coach-step-card.wrong {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.coach-step-card.app {
+  border-color: rgba(96, 165, 250, 0.36);
+  background: rgba(96, 165, 250, 0.07);
+}
+
+.coach-notation-badge {
+  flex-shrink: 0;
+  min-width: 46px;
+  height: 46px;
+  padding: 0 8px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 600;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--gold-soft);
+}
+
+.studio-shell[data-theme='alabaster'] .coach-notation-badge {
+  color: var(--gold-deep);
+}
+
+.coach-step-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.coach-step-instruction {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text-primary);
+}
+
+.coach-step-direction {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--gold-soft);
+}
+
+.studio-shell[data-theme='alabaster'] .coach-step-direction {
+  color: var(--gold-deep);
+}
+
+.tutorial-explainer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: var(--pill-bg);
+  border: 1px solid var(--border);
+}
+
+.explainer-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.explainer-label {
+  font-size: 9.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  color: var(--text-muted);
+}
+
+.explainer-text {
+  font-size: 11.8px;
+  line-height: 1.42;
+  color: var(--text-secondary);
+}
+
+.explainer-kbd {
+  align-self: flex-start;
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+}
+
+.coach-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.coach-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.coach-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--pill-bg);
+  overflow: hidden;
+  display: flex;
+}
+
+.coach-progress-user {
+  height: 100%;
+  background: linear-gradient(90deg, #b88318, #e6bd5c);
+  transition: width 0.25s ease-out;
+}
+
+.coach-progress-app {
+  height: 100%;
+  background: #60a5fa;
+  transition: width 0.25s ease-out;
+}
+
+.coach-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.coach-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--pill-bg);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.coach-action-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--border-top);
+}
+
+.coach-action-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.coach-action-btn.warn {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+  color: #f59e0b;
+}
+
+@keyframes fadeSlideLeft {
+  from {
+    opacity: 0;
+    transform: translate(14px, -50%);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, -50%);
+  }
+}
+
+@media (max-width: 959px) {
+  .coach-panel {
+    position: fixed;
+    top: 76px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: min(330px, calc(100vw - 24px));
+    padding: 12px 14px;
+    gap: 10px;
+    animation: fadeSlideDown 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
 /* Controls Help Popover */
 .help-popover {
   pointer-events: auto;

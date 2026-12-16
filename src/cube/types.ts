@@ -2,14 +2,22 @@ export type Axis = 'x' | 'y' | 'z';
 
 export type StudioTheme = 'obsidian' | 'alabaster';
 
-export type LearningStyle = 'guided' | 'coop';
-
 export interface CubeMove {
   axis: Axis;
   /** Layer index from 0 to size - 1 (0 = negative side: L/D/B, size-1 = positive side: R/U/F) */
   layer: number;
   /** Number of 90-degree turns around the positive axis: 1 (+90deg), -1 (-90deg), or 2 (180deg) */
   turns: 1 | -1 | 2;
+}
+
+export interface MoveExplanation {
+  notation: string;
+  title: string;
+  sliceLabel: string;
+  directionLabel: string;
+  notationMeaning: string;
+  dragTip: string;
+  keyboardShortcut: string | null;
 }
 
 export interface SolverProgress {
@@ -20,19 +28,24 @@ export interface SolverProgress {
   moves: CubeMove[];
 }
 
-export interface LearningProgress {
+export type TutorialTab = 'lessons' | 'hints';
+
+export interface TutorialProgress {
   active: boolean;
-  style: LearningStyle;
-  turnOwner: 'user' | 'app';
+  tab: TutorialTab;
+  lessonIndex: number;
+  lessonStepIndex: number;
+  lessonCompleted: boolean;
+  lessonDemoRunning: boolean;
+  show3DHints: boolean;
+  autoRotateCamera: boolean;
   targetMove: CubeMove | null;
-  targetNotation: string | null;
-  targetInstruction: string | null;
+  explanation: MoveExplanation | null;
   remainingSteps: number;
   totalSteps: number;
-  completedByUser: number;
-  completedByApp: number;
+  completedSteps: number;
   streak: number;
-  feedback: 'idle' | 'correct' | 'wrong' | 'app_turn';
+  feedback: 'idle' | 'correct' | 'wrong' | 'demo';
 }
 
 export interface CubeSnapshot {
@@ -46,7 +59,7 @@ export interface CubeSnapshot {
   canRedo: boolean;
   historyLength: number;
   solver: SolverProgress;
-  learning?: LearningProgress;
+  tutorial: TutorialProgress;
   lastMoveNotation: string | null;
   recentNotations: string[];
   solvedTrigger: number;
@@ -116,59 +129,135 @@ export function moveToNotation(move: CubeMove, size: number): string {
 }
 
 /**
- * Convert a CubeMove into a clear, friendly plain-English coaching instruction.
+ * Produces a rich, beginner-friendly tutorial breakdown for any CubeMove.
  */
-export function moveToInstruction(move: CubeMove, size: number): string {
+export function explainMove(move: CubeMove, size: number): MoveExplanation {
+  const notation = moveToNotation(move, size);
   const { axis, layer, turns } = move;
   const maxIdx = size - 1;
   const mid = (size - 1) / 2;
 
-  let sliceName = '';
+  let baseLetter = '';
+  let faceWord = '';
+  let sliceLabel = '';
+  let depth = 1;
   let cwSign: 1 | -1 = -1;
+  let isOuter = false;
 
   if (size % 2 === 1 && layer === Math.floor(size / 2)) {
-    sliceName =
-      axis === 'x'
-        ? 'Middle vertical slice'
-        : axis === 'y'
-          ? 'Middle horizontal slice'
-          : 'Standing center slice';
-    cwSign = axis === 'z' ? -1 : 1;
+    if (axis === 'x') {
+      baseLetter = 'M';
+      faceWord = 'Middle (vertical)';
+      sliceLabel = 'Middle vertical slice';
+      cwSign = 1;
+    } else if (axis === 'y') {
+      baseLetter = 'E';
+      faceWord = 'Equatorial (horizontal)';
+      sliceLabel = 'Middle horizontal slice';
+      cwSign = 1;
+    } else {
+      baseLetter = 'S';
+      faceWord = 'Standing (center)';
+      sliceLabel = 'Standing center slice';
+      cwSign = -1;
+    }
   } else if (axis === 'x') {
     if (layer >= mid) {
-      const d = maxIdx - layer + 1;
-      sliceName = d === 1 ? 'Right face' : `Layer ${d} from Right`;
+      baseLetter = 'R';
+      faceWord = 'Right';
+      depth = maxIdx - layer + 1;
+      isOuter = depth === 1;
+      sliceLabel = isOuter ? 'Right face' : `Inner layer ${depth} from Right`;
       cwSign = -1;
     } else {
-      const d = layer + 1;
-      sliceName = d === 1 ? 'Left face' : `Layer ${d} from Left`;
+      baseLetter = 'L';
+      faceWord = 'Left';
+      depth = layer + 1;
+      isOuter = depth === 1;
+      sliceLabel = isOuter ? 'Left face' : `Inner layer ${depth} from Left`;
       cwSign = 1;
     }
   } else if (axis === 'y') {
     if (layer >= mid) {
-      const d = maxIdx - layer + 1;
-      sliceName = d === 1 ? 'Top face' : `Layer ${d} from Top`;
+      baseLetter = 'U';
+      faceWord = 'Up (Top)';
+      depth = maxIdx - layer + 1;
+      isOuter = depth === 1;
+      sliceLabel = isOuter ? 'Top face' : `Inner layer ${depth} from Top`;
       cwSign = -1;
     } else {
-      const d = layer + 1;
-      sliceName = d === 1 ? 'Bottom face' : `Layer ${d} from Bottom`;
+      baseLetter = 'D';
+      faceWord = 'Down (Bottom)';
+      depth = layer + 1;
+      isOuter = depth === 1;
+      sliceLabel = isOuter ? 'Bottom face' : `Inner layer ${depth} from Bottom`;
       cwSign = 1;
     }
   } else {
     if (layer >= mid) {
-      const d = maxIdx - layer + 1;
-      sliceName = d === 1 ? 'Front face' : `Layer ${d} from Front`;
+      baseLetter = 'F';
+      faceWord = 'Front';
+      depth = maxIdx - layer + 1;
+      isOuter = depth === 1;
+      sliceLabel = isOuter ? 'Front face' : `Inner layer ${depth} from Front`;
       cwSign = -1;
     } else {
-      const d = layer + 1;
-      sliceName = d === 1 ? 'Back face' : `Layer ${d} from Back`;
+      baseLetter = 'B';
+      faceWord = 'Back';
+      depth = layer + 1;
+      isOuter = depth === 1;
+      sliceLabel = isOuter ? 'Back face' : `Inner layer ${depth} from Back`;
       cwSign = 1;
     }
   }
 
-  if (turns === 2) {
-    return `Rotate ${sliceName} 180°`;
+  const isClockwise = turns === cwSign;
+  const directionLabel =
+    turns === 2
+      ? '180° half turn'
+      : isClockwise
+        ? '90° clockwise'
+        : '90° counter-clockwise';
+
+  const title =
+    turns === 2
+      ? `Rotate ${sliceLabel} 180°`
+      : `Turn ${sliceLabel} ${isClockwise ? 'clockwise' : 'counter-clockwise'}`;
+
+  // Explain the notation clearly so the user actually learns it
+  const depthPart =
+    depth > 1 ? `“${depth}” means slice ${depth} inward · ` : '';
+  const suffixPart =
+    turns === 2
+      ? '“2” means a 180° half turn (two 90° clicks).'
+      : isClockwise
+        ? 'No apostrophe means 90° clockwise facing that side.'
+        : 'The apostrophe (′) means 90° counter-clockwise.';
+  const notationMeaning = `${depthPart}“${baseLetter}” = ${faceWord}. ${suffixPart}`;
+
+  const dragTip =
+    turns === 2
+      ? `Drag any tile on the ${sliceLabel.toLowerCase()} twice in the arrow direction (or one long sweep).`
+      : `Grab a tile on the ${sliceLabel.toLowerCase()} and drag smoothly along the arrow.`;
+
+  let keyboardShortcut: string | null = null;
+  if (isOuter) {
+    if (turns === 2) {
+      keyboardShortcut = `Press ${baseLetter} twice`;
+    } else {
+      keyboardShortcut = isClockwise
+        ? `Press ${baseLetter}`
+        : `Press Shift + ${baseLetter}`;
+    }
   }
-  const dir = turns === cwSign ? 'clockwise' : 'counter-clockwise';
-  return `Turn ${sliceName} ${dir}`;
+
+  return {
+    notation,
+    title,
+    sliceLabel,
+    directionLabel,
+    notationMeaning,
+    dragTip,
+    keyboardShortcut,
+  };
 }

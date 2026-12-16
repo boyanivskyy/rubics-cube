@@ -1,7 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowRight,
+  BookOpen,
   Camera,
   CheckCircle2,
+  Compass,
+  Eye,
+  EyeOff,
+  GraduationCap,
   HelpCircle,
   Minus,
   Moon,
@@ -21,7 +27,13 @@ import {
   X,
 } from 'lucide-react';
 import { RubiksCubeEngine } from './cube/RubiksCubeEngine';
-import { CubeSnapshot, StudioTheme, moveToNotation } from './cube/types';
+import {
+  CubeSnapshot,
+  StudioTheme,
+  moveToNotation,
+} from './cube/types';
+import { BEGINNER_LESSONS } from './cube/lessons';
+import { LessonDiagram } from './components/LessonDiagram';
 import { soundEngine } from './cube/soundEngine';
 
 const PRESET_SIZES = [2, 3, 4, 5];
@@ -49,6 +61,23 @@ const INITIAL_SNAPSHOT: CubeSnapshot = {
     totalSteps: 0,
     currentStep: 0,
     moves: [],
+  },
+  tutorial: {
+    active: false,
+    tab: 'lessons',
+    lessonIndex: 0,
+    lessonStepIndex: 0,
+    lessonCompleted: false,
+    lessonDemoRunning: false,
+    show3DHints: true,
+    autoRotateCamera: true,
+    targetMove: null,
+    explanation: null,
+    remainingSteps: 0,
+    totalSteps: 0,
+    completedSteps: 0,
+    streak: 0,
+    feedback: 'idle',
   },
   lastMoveNotation: null,
   recentNotations: [],
@@ -244,6 +273,23 @@ export function App() {
     engineRef.current?.resetCube();
   };
 
+  const handleToggleTutorial = () => {
+    const next = !snapshot.tutorial.active;
+    setShowSolvedBanner(false);
+    engineRef.current?.setTutorialActive(next);
+  };
+
+  const tutorialDenominator = Math.max(
+    1,
+    snapshot.tutorial.completedSteps + snapshot.tutorial.remainingSteps
+  );
+  const tutorialProgressPct =
+    (snapshot.tutorial.completedSteps / tutorialDenominator) * 100;
+  const activeLesson =
+    BEGINNER_LESSONS[snapshot.tutorial.lessonIndex] ?? BEGINNER_LESSONS[0];
+  const hasNextLesson =
+    snapshot.tutorial.lessonIndex < BEGINNER_LESSONS.length - 1;
+
   const solverProgressPct =
     snapshot.solver.totalSteps > 0
       ? Math.min(
@@ -292,9 +338,11 @@ export function App() {
                   ? 'Scrambling'
                   : snapshot.solver.active
                     ? 'Solving'
-                    : snapshot.isSolved
-                      ? 'Solved'
-                      : 'In Play'}
+                    : snapshot.tutorial.active
+                      ? 'Tutorial'
+                      : snapshot.isSolved
+                        ? 'Solved'
+                        : 'In Play'}
               </span>
             </div>
           </div>
@@ -364,7 +412,7 @@ export function App() {
           <div className="solved-banner" role="status">
             <span className="solved-title">
               <CheckCircle2 size={17} />
-              Cube Solved
+              {snapshot.tutorial.active ? 'Tutorial Complete' : 'Cube Solved'}
             </span>
             <span className="solved-stats">
               {snapshot.size}×{snapshot.size} ·{' '}
@@ -388,6 +436,434 @@ export function App() {
               <X size={14} />
             </button>
           </div>
+        )}
+
+        {/* Interactive Tutorial Panel */}
+        {snapshot.tutorial.active && (
+          <aside className="coach-panel" aria-label="Interactive tutorial">
+            <div className="coach-header">
+              <div className="coach-title-wrap">
+                <GraduationCap size={17} className="coach-icon" />
+                <span className="coach-title">Learn to Solve</span>
+              </div>
+              <div className="coach-header-tools">
+                <button
+                  type="button"
+                  className={`mini-toggle ${snapshot.tutorial.show3DHints ? 'active' : ''}`}
+                  onClick={() =>
+                    engineRef.current?.setTutorialShow3DHints(
+                      !snapshot.tutorial.show3DHints
+                    )
+                  }
+                  title={
+                    snapshot.tutorial.show3DHints
+                      ? 'Hide 3D arrows on cube'
+                      : 'Show 3D arrows on cube'
+                  }
+                >
+                  {snapshot.tutorial.show3DHints ? (
+                    <Eye size={13} />
+                  ) : (
+                    <EyeOff size={13} />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className={`mini-toggle ${snapshot.tutorial.autoRotateCamera ? 'active' : ''}`}
+                  onClick={() =>
+                    engineRef.current?.setTutorialAutoRotate(
+                      !snapshot.tutorial.autoRotateCamera
+                    )
+                  }
+                  title={
+                    snapshot.tutorial.autoRotateCamera
+                      ? 'Auto-rotate view: ON'
+                      : 'Auto-rotate view: OFF'
+                  }
+                >
+                  <Compass size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 28, height: 28 }}
+                  onClick={handleToggleTutorial}
+                  aria-label="Close tutorial"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+
+            {/* Mode Tabs: 7-Step Beginner Method vs Hint My Cube */}
+            <div className="coach-mode-switch" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={snapshot.tutorial.tab === 'lessons'}
+                className={`coach-mode-btn ${snapshot.tutorial.tab === 'lessons' ? 'active' : ''}`}
+                onClick={() => engineRef.current?.setTutorialTab('lessons')}
+              >
+                <BookOpen size={13} />
+                <span>7-Step Method</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={snapshot.tutorial.tab === 'hints'}
+                className={`coach-mode-btn ${snapshot.tutorial.tab === 'hints' ? 'active' : ''}`}
+                onClick={() => engineRef.current?.setTutorialTab('hints')}
+              >
+                <Compass size={13} />
+                <span>Hint My Cube</span>
+              </button>
+            </div>
+
+            {snapshot.tutorial.tab === 'lessons' ? (
+              <>
+                {/* 8-Step Curriculum Stepper (0: Basics + Stages 1..7) */}
+                <div className="lesson-stepper" aria-label="Choose stage">
+                  {BEGINNER_LESSONS.map((lesson, idx) => (
+                    <button
+                      key={lesson.id}
+                      type="button"
+                      className={`lesson-dot ${
+                        idx === snapshot.tutorial.lessonIndex ? 'active' : ''
+                      }`}
+                      onClick={() =>
+                        engineRef.current?.selectTutorialLesson(idx)
+                      }
+                      title={lesson.title}
+                    >
+                      {lesson.stage === 0 ? '★' : lesson.stage}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Visual Header: SVG Pattern Diagram + Clear 1-Line Summary */}
+                <div className="lesson-hero">
+                  <div className="lesson-diagram-wrap">
+                    <LessonDiagram id={activeLesson.diagram} />
+                  </div>
+                  <div className="lesson-hero-copy">
+                    <div className="lesson-name">{activeLesson.title}</div>
+                    <p className="lesson-oneliner">{activeLesson.oneLiner}</p>
+                  </div>
+                </div>
+
+                {/* Key Insight */}
+                <div className="tutorial-insight">
+                  <p className="explainer-text">{activeLesson.keyInsight}</p>
+                </div>
+
+                {/* Stage 0: Interactive Notation Playground */}
+                {activeLesson.steps.length === 0 ? (
+                  <>
+                    <div className="basics-playground">
+                      {[
+                        { key: 'R', shift: false, label: 'R', hint: 'Right ↑' },
+                        { key: 'R', shift: true, label: "R'", hint: 'Right ↓' },
+                        { key: 'U', shift: false, label: 'U', hint: 'Top ←' },
+                        { key: 'U', shift: true, label: "U'", hint: 'Top →' },
+                        { key: 'F', shift: false, label: 'F', hint: 'Front ↻' },
+                        { key: 'F', shift: true, label: "F'", hint: 'Front ↺' },
+                      ].map((item) => (
+                        <button
+                          key={item.label}
+                          type="button"
+                          className="playground-btn"
+                          onClick={() =>
+                            engineRef.current?.performKeyboardMove(
+                              item.key,
+                              item.shift
+                            )
+                          }
+                        >
+                          <span className="pg-code">{item.label}</span>
+                          <span className="pg-human">{item.hint}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      className="action-btn primary"
+                      style={{ width: '100%', justifyContent: 'center' }}
+                      onClick={() =>
+                        engineRef.current?.selectTutorialLesson(1)
+                      }
+                    >
+                      <span>Start Stage 1: White Cross</span>
+                      <ArrowRight size={15} />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {/* Interactive Human-Readable Move Sequence */}
+                    <div className="algo-sequence-box">
+                      <div className="algo-sequence-header">
+                        <span className="explainer-label">
+                          {snapshot.tutorial.lessonDemoRunning
+                            ? 'Watching Demo…'
+                            : snapshot.tutorial.lessonCompleted
+                              ? 'Stage Mastered!'
+                              : `Move ${snapshot.tutorial.lessonStepIndex + 1} of ${activeLesson.steps.length}`}
+                        </span>
+                        {!snapshot.tutorial.lessonCompleted &&
+                          activeLesson.steps[
+                            snapshot.tutorial.lessonStepIndex
+                          ] && (
+                            <span className="algo-active-dir">
+                              Do:{' '}
+                              {
+                                activeLesson.steps[
+                                  snapshot.tutorial.lessonStepIndex
+                                ].human
+                              }
+                            </span>
+                          )}
+                      </div>
+
+                      <div className="algo-step-grid">
+                        {activeLesson.steps.map((step, idx) => {
+                          const done =
+                            snapshot.tutorial.lessonCompleted ||
+                            idx < snapshot.tutorial.lessonStepIndex;
+                          const current =
+                            !snapshot.tutorial.lessonCompleted &&
+                            idx === snapshot.tutorial.lessonStepIndex;
+                          return (
+                            <div
+                              key={`${activeLesson.id}-${idx}`}
+                              className={`algo-step-pill ${
+                                done ? 'done' : current ? 'current' : ''
+                              }`}
+                            >
+                              <span className="pill-human">{step.human}</span>
+                              <span className="pill-code">
+                                {moveToNotation(step.move, 3)}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {snapshot.tutorial.feedback === 'wrong' && (
+                        <div className="algo-wrong-note">
+                          Different turn — click Undo or Reset Drill to try again.
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Lesson Action Controls */}
+                    {snapshot.tutorial.lessonCompleted ? (
+                      <div className="coach-actions">
+                        <button
+                          type="button"
+                          className="coach-action-btn"
+                          onClick={() =>
+                            engineRef.current?.setupLessonDrill(
+                              snapshot.tutorial.lessonIndex
+                            )
+                          }
+                        >
+                          <RotateCcw size={13} />
+                          <span>Practice Again</span>
+                        </button>
+                        {hasNextLesson ? (
+                          <button
+                            type="button"
+                            className="action-btn primary"
+                            style={{ height: 36, fontSize: 12 }}
+                            onClick={() =>
+                              engineRef.current?.selectTutorialLesson(
+                                snapshot.tutorial.lessonIndex + 1
+                              )
+                            }
+                          >
+                            <span>Next Stage</span>
+                            <ArrowRight size={13} />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="action-btn primary"
+                            style={{ height: 36, fontSize: 12 }}
+                            onClick={handleScramble}
+                          >
+                            <Shuffle size={13} />
+                            <span>Full Scramble</span>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="coach-actions">
+                        <button
+                          type="button"
+                          className="coach-action-btn"
+                          onClick={() => engineRef.current?.watchLessonDemo()}
+                          disabled={snapshot.tutorial.lessonDemoRunning}
+                          title="Watch the full sequence animated slowly"
+                        >
+                          <Play size={13} />
+                          <span>Watch Demo</span>
+                        </button>
+                        {snapshot.tutorial.feedback === 'wrong' &&
+                        snapshot.canUndo ? (
+                          <button
+                            type="button"
+                            className="coach-action-btn warn"
+                            onClick={() => engineRef.current?.undo()}
+                          >
+                            <Undo2 size={13} />
+                            <span>Undo Move</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="coach-action-btn"
+                            onClick={() =>
+                              engineRef.current?.setupLessonDrill(
+                                snapshot.tutorial.lessonIndex
+                              )
+                            }
+                            disabled={snapshot.tutorial.lessonDemoRunning}
+                            title="Reset this stage drill to step 1"
+                          >
+                            <RotateCcw size={13} />
+                            <span>Reset Drill</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
+            ) : snapshot.isSolved && !snapshot.isScrambling ? (
+              <div className="coach-empty">
+                <p className="coach-empty-text">
+                  Scramble any cube size (2³–12³) to get live step-by-step hints and 3D arrows from your current position.
+                </p>
+                <button
+                  type="button"
+                  className="action-btn primary"
+                  onClick={handleScramble}
+                >
+                  <Shuffle size={14} />
+                  <span>Scramble &amp; Guide</span>
+                </button>
+              </div>
+            ) : snapshot.isScrambling ? (
+              <div className="coach-empty">
+                <p className="coach-empty-text">Scrambling your puzzle…</p>
+              </div>
+            ) : (
+              <>
+                <div className="coach-turn-row">
+                  <span className="turn-pill user">
+                    <span className="turn-dot" />
+                    Step {snapshot.tutorial.completedSteps + 1} ·{' '}
+                    {snapshot.tutorial.remainingSteps} left
+                  </span>
+                  {snapshot.tutorial.streak >= 2 && (
+                    <span className="streak-pill">
+                      {snapshot.tutorial.streak} streak
+                    </span>
+                  )}
+                </div>
+
+                {snapshot.tutorial.explanation && (
+                  <>
+                    <div
+                      className={`coach-step-card ${
+                        snapshot.tutorial.feedback === 'wrong' ? 'wrong' : ''
+                      }`}
+                    >
+                      <div className="coach-notation-badge">
+                        {snapshot.tutorial.explanation.notation}
+                      </div>
+                      <div className="coach-step-copy">
+                        <div className="coach-step-instruction">
+                          {snapshot.tutorial.explanation.title}
+                        </div>
+                        <div className="coach-step-direction">
+                          {snapshot.tutorial.explanation.directionLabel}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="tutorial-explainer">
+                      <div className="explainer-block">
+                        <span className="explainer-label">Notation Meaning</span>
+                        <p className="explainer-text">
+                          {snapshot.tutorial.explanation.notationMeaning}
+                        </p>
+                      </div>
+                      <div className="explainer-block">
+                        <span className="explainer-label">How To Turn</span>
+                        <p className="explainer-text">
+                          {snapshot.tutorial.feedback === 'wrong'
+                            ? 'That was a different turn — follow the updated guide or undo.'
+                            : snapshot.tutorial.explanation.dragTip}
+                        </p>
+                        {snapshot.tutorial.explanation.keyboardShortcut && (
+                          <span className="explainer-kbd">
+                            {snapshot.tutorial.explanation.keyboardShortcut}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                <div className="coach-progress">
+                  <div className="coach-progress-meta">
+                    <span>Your progress</span>
+                    <span>{Math.round(tutorialProgressPct)}%</span>
+                  </div>
+                  <div className="coach-progress-track">
+                    <div
+                      className="coach-progress-user"
+                      style={{ width: `${tutorialProgressPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="coach-actions">
+                  <button
+                    type="button"
+                    className="coach-action-btn"
+                    onClick={() => engineRef.current?.focusCameraOnGuide()}
+                  >
+                    <Compass size={14} />
+                    <span>Focus Face</span>
+                  </button>
+                  {snapshot.tutorial.feedback === 'wrong' && snapshot.canUndo ? (
+                    <button
+                      type="button"
+                      className="coach-action-btn warn"
+                      onClick={() => engineRef.current?.undo()}
+                    >
+                      <Undo2 size={14} />
+                      <span>Undo Move</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="coach-action-btn"
+                      onClick={() =>
+                        engineRef.current?.performTutorialDemoStep()
+                      }
+                      disabled={snapshot.isAnimating}
+                    >
+                      <SkipForward size={14} />
+                      <span>Show Me</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </aside>
         )}
 
         {/* Controls Guide Popover */}
@@ -599,6 +1075,17 @@ export function App() {
               >
                 <Shuffle size={15} />
                 <span>Scramble</span>
+              </button>
+
+              <button
+                type="button"
+                className={`action-btn ${snapshot.tutorial.active ? 'coach-active' : ''}`}
+                onClick={handleToggleTutorial}
+                disabled={snapshot.isScrambling}
+                title="Interactive step-by-step tutorial with explanations and 3D hints"
+              >
+                <GraduationCap size={15} />
+                <span>{snapshot.tutorial.active ? 'Tutorial On' : 'Tutorial'}</span>
               </button>
 
               <button
